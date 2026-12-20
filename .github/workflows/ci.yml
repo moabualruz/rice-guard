@@ -13,7 +13,7 @@ env:
 jobs:
   test:
     name: Test
-    runs-on: [self-hosted, linux, x64, generic]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -36,10 +36,10 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
-            os: [self-hosted, linux, x64, generic]
+            os: ubuntu-latest
             install: musl-tools
           - target: aarch64-unknown-linux-musl
-            os: [self-hosted, linux, x64, generic]
+            os: ubuntu-latest
             install: gcc-aarch64-linux-gnu musl-tools
           - target: x86_64-apple-darwin
             os: macos-latest
