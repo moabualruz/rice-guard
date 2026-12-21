@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # Nightly release builds, so a break that only shows when linking a target is still reported.
+    - cron: "41 3 * * *"
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,7 +67,15 @@ jobs:
       - name: Install cross-compile deps (Linux)
         if: matrix.install != ''
         run: command -v apt-get >/dev/null || exit 0; sudo apt-get update && sudo apt-get install -y ${{ matrix.install }}
+      # Pull requests check every target (same code, same cfg, no codegen or linking); main, nightly and manual runs
+      # build the release binaries. The job names stay, since branch protection requires them.
+      - name: cargo check
+        if: github.event_name == 'pull_request'
+        run: cargo check --target ${{ matrix.target }}
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
       - name: cargo build --release
+        if: github.event_name != 'pull_request'
         run: cargo build --release --target ${{ matrix.target }}
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
