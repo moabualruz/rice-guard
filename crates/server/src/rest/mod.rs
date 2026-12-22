@@ -246,6 +246,29 @@ scanners:
     }
 
     #[tokio::test]
+    async fn issues_are_found_behind_a_newer_run_without_issues() {
+        let dir = tempfile::tempdir().unwrap();
+        write_fixture_reports(dir.path());
+        // A fix run is newer and sorts last, and has no issues.json.
+        std::fs::create_dir_all(dir.path().join("reports/zz/20270101T000000Z")).unwrap();
+
+        let app = build_router(test_state_with_dir(dir.path().to_path_buf()));
+        let req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/issues")
+            .body(Body::empty())
+            .unwrap();
+
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let issues: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(issues.is_array(), "response must be a JSON array");
+        assert_eq!(issues.as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn issue_by_id_returns_single_or_404() {
         let dir = tempfile::tempdir().unwrap();
         write_fixture_reports(dir.path());

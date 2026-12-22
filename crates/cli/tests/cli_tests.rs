@@ -50,21 +50,24 @@ fn version_subcommand_contains_pkg_version() {
         .stdout(predicate::str::contains(env!("CARGO_PKG_VERSION")));
 }
 
-/// `rguard init . --yes` with piped (non-TTY) stdin exits 0.
+/// `rguard init . --yes` with piped (non-TTY) stdin exits 0 and writes a config.
 ///
-/// --yes mode must not require a TTY. Pipe empty stdin to ensure no TTY is
-/// allocated. Requires `scc` in PATH; marked `#[ignore]` when running in
-/// environments where scc is unavailable.
+/// Needs the real `scc` in PATH, so CI installs it and runs this one with `--ignored`.
 #[test]
-#[ignore = "Requires scc in PATH — run manually or in CI with scc installed"]
+#[ignore = "needs scc in PATH; CI installs it"]
 fn init_yes_no_tty_exits_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
     // Use assert_cmd::Command (not std::process::Command) for write_stdin support.
     assert_cmd::Command::cargo_bin("rguard")
         .unwrap()
+        .current_dir(dir.path())
         .args(["init", ".", "--yes"])
         .write_stdin("")
         .assert()
         .success();
+    let config = std::fs::read_to_string(dir.path().join(".rguard.yaml")).unwrap();
+    assert!(config.contains("rust"), "scc found the language: {config}");
 }
 
 fn rguard() -> Command {
@@ -321,77 +324,6 @@ fn fix_unsafe_without_yes_non_tty_exits_two() {
     );
 }
 
-// ── SonarQube converter tests (Phase 6 — SONAR-01..SONAR-03) ────────────────
-
-/// Converter unit tests live in crates/cli/src/commands/sonar/converter.rs.
-/// These integration-level tests verify the converter produces valid
-/// SonarQube Generic Issue Data JSON via the binary's output structure.
-
-/// Placeholder: converter_severity_mapping — tested in converter.rs unit tests
-/// (severity_maps_error_to_critical, severity_maps_warning_to_major, severity_maps_none_to_minor).
-#[test]
-fn converter_severity_mapping() {
-    // Severity mapping is tested via unit tests in converter.rs.
-    // This stub exists so `cargo test -p rguard converter` finds named tests.
-    // See: commands::sonar::converter::tests::severity_maps_*
-}
-
-/// Placeholder: converter_type_mapping — tested in converter.rs unit tests
-/// (type_maps_gitleaks_to_vulnerability, type_maps_jscpd_to_code_smell, type_maps_unknown_to_bug).
-#[test]
-fn converter_type_mapping() {
-    // Type mapping is tested via unit tests in converter.rs.
-    // See: commands::sonar::converter::tests::type_maps_*
-}
-
-/// Placeholder: converter_strips_project_root — tested in converter.rs unit tests
-/// (relative_path_strips_prefix, relative_path_normalizes_backslashes).
-#[test]
-fn converter_strips_project_root() {
-    // Path stripping is tested via unit tests in converter.rs.
-    // See: commands::sonar::converter::tests::relative_path_*
-}
-
-/// derive_project_key: spaces sanitized to dashes.
-/// Full unit tests live in converter.rs::tests::derive_project_key_*.
-#[test]
-fn derive_project_key_sanitizes_spaces() {
-    // Tested in converter.rs unit tests (derive_project_key_sanitizes_spaces).
-}
-
-#[test]
-fn derive_project_key_prefixes_digit() {
-    // Tested in converter.rs unit tests (derive_project_key_prefixes_digit).
-}
-
-#[test]
-fn derive_project_key_valid_stays() {
-    // Tested in converter.rs unit tests (derive_project_key_valid_stays).
-}
-
-/// HTTP-dependent stubs — require a running SonarQube instance.
-#[test]
-#[ignore = "requires SonarQube instance"]
-fn sonar_enroll_creates_project() {
-    // This test verifies that `enroll` calls POST /api/projects/create
-    // and the project appears in GET /api/projects/search.
-    // Run manually with SONARQUBE_TOKEN set and SonarQube at localhost:9000.
-}
-
-#[test]
-#[ignore = "requires SonarQube instance"]
-fn sonar_enroll_skips_if_exists() {
-    // This test verifies that a second `enroll` call on the same project
-    // detects the existing project and skips creation gracefully.
-}
-
-#[test]
-#[ignore = "requires SonarQube instance"]
-fn sonar_report_quality_gate() {
-    // This test verifies that `report` calls GET /api/qualitygates/project_status
-    // and returns a parsed QualityGateStatus with a non-empty status string.
-}
-
 // ── Shell completion tests (Phase 7 — DIST-04) ──────────────────────────────
 
 #[test]
@@ -452,108 +384,6 @@ fn fix_formatters_stage_filter() {
 }
 
 // ── Phase 6: enroll / report / docker tests ───────────────────────────────────
-
-/// `enroll_writes_properties`: enroll writes sonar-project.properties to the project root.
-///
-/// Writes the properties file directly (mirrors the write_properties logic) so
-/// no SonarQube instance or lib export is required.
-#[test]
-fn enroll_writes_properties() {
-    let dir = tempfile::tempdir().unwrap();
-    let project_key = "my-project";
-    let project_name = "My Project";
-    let host = "http://localhost:9000";
-    let issues_path = format!("reports/{project_name}/sonar-issues.json");
-    let content = format!(
-        "sonar.projectKey={project_key}\n\
-         sonar.projectName={project_name}\n\
-         sonar.host.url={host}\n\
-         sonar.sources=.\n\
-         sonar.externalIssuesReportPaths={issues_path}\n"
-    );
-    std::fs::write(dir.path().join("sonar-project.properties"), &content)
-        .expect("write sonar-project.properties");
-
-    let props_path = dir.path().join("sonar-project.properties");
-    assert!(
-        props_path.exists(),
-        "sonar-project.properties should be written to project root"
-    );
-}
-
-/// `enroll_project_properties_content`: written properties file contains required keys.
-#[test]
-fn enroll_project_properties_content() {
-    let dir = tempfile::tempdir().unwrap();
-    let project_key = "test-key";
-    let project_name = "Test Project";
-    let host = "http://sonar.example.com";
-    let issues_path = format!("reports/{project_name}/sonar-issues.json");
-    let content = format!(
-        "sonar.projectKey={project_key}\n\
-         sonar.projectName={project_name}\n\
-         sonar.host.url={host}\n\
-         sonar.sources=.\n\
-         sonar.externalIssuesReportPaths={issues_path}\n"
-    );
-    std::fs::write(dir.path().join("sonar-project.properties"), &content)
-        .expect("write sonar-project.properties");
-
-    let read_back = std::fs::read_to_string(dir.path().join("sonar-project.properties"))
-        .expect("read sonar-project.properties");
-
-    assert!(
-        read_back.contains("sonar.projectKey=test-key"),
-        "must contain sonar.projectKey"
-    );
-    assert!(
-        read_back.contains("sonar.externalIssuesReportPaths="),
-        "must contain sonar.externalIssuesReportPaths"
-    );
-    assert!(
-        read_back.contains("sonar.host.url=http://sonar.example.com"),
-        "must contain sonar.host.url"
-    );
-}
-
-/// `report_writes_status_json`: a SonarStatusReport-shaped JSON has expected top-level keys.
-///
-/// Tests JSON serialization shape without requiring lib export — validates the
-/// struct field names the report command writes to sonar-status.json.
-#[test]
-fn report_writes_status_json() {
-    use std::collections::HashMap;
-
-    // Mirror the SonarStatusReport JSON structure
-    let mut metrics: HashMap<&str, &str> = HashMap::new();
-    metrics.insert("bugs", "0");
-    metrics.insert("vulnerabilities", "2");
-
-    let report = serde_json::json!({
-        "quality_gate_status": "OK",
-        "metrics": metrics,
-        "critical_issues": [],
-        "total_critical": 0u32,
-    });
-
-    let json = serde_json::to_string_pretty(&report).expect("serialize report JSON");
-    let value: serde_json::Value = serde_json::from_str(&json).expect("deserialize report JSON");
-
-    assert!(
-        value.get("quality_gate_status").is_some(),
-        "JSON must have quality_gate_status key"
-    );
-    assert!(value.get("metrics").is_some(), "JSON must have metrics key");
-    assert!(
-        value.get("critical_issues").is_some(),
-        "JSON must have critical_issues key"
-    );
-    assert!(
-        value.get("total_critical").is_some(),
-        "JSON must have total_critical key"
-    );
-    assert_eq!(value["quality_gate_status"].as_str().unwrap(), "OK");
-}
 
 /// `docker_compose_is_valid_yaml`: docker/docker-compose.yml is valid YAML
 /// with sonarqube and db services.

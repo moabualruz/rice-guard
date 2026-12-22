@@ -138,7 +138,10 @@ pub async fn run(args: EnrollArgs) -> anyhow::Result<i32> {
                 convert_and_write_issues(&target, &project_name)?;
                 return Ok(0);
             }
-            output::print_warning(&format!("Failed to create SonarQube project: {e}"));
+            output::print_error(&format!("Failed to create SonarQube project: {e}"));
+            write_properties(&target, &project_key, &project_name, &host)?;
+            convert_and_write_issues(&target, &project_name)?;
+            return Ok(2);
         }
     }
 

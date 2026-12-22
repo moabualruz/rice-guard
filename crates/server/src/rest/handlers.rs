@@ -13,50 +13,7 @@ use serde_json::{json, Value};
 use super::error::ApiError;
 use super::request::{FixRequest, ScanRequest};
 use super::state::AppState;
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-/// Find the lexicographically latest timestamped subdirectory under `base/reports/`.
-///
-/// Timestamp dirs sort correctly as strings (format: `%Y%m%dT%H%M%SZ`), so
-/// alphabetical max == chronological max.
-fn find_latest_reports_dir(base: &Path) -> anyhow::Result<PathBuf> {
-    let reports = base.join("reports");
-
-    // Walk one level of project subdirectories, then one level of timestamp dirs.
-    // Pattern: reports/<project>/<timestamp>/
-    let mut candidates: Vec<PathBuf> = Vec::new();
-
-    if let Ok(project_dirs) = std::fs::read_dir(&reports) {
-        for project_entry in project_dirs.flatten() {
-            let project_path = project_entry.path();
-            if !project_path.is_dir() {
-                continue;
-            }
-            // Skip the "latest" symlink/junction.
-            if project_path.file_name().and_then(|n| n.to_str()) == Some("latest") {
-                continue;
-            }
-            if let Ok(ts_dirs) = std::fs::read_dir(&project_path) {
-                for ts_entry in ts_dirs.flatten() {
-                    let ts_path = ts_entry.path();
-                    if ts_path.is_dir() {
-                        candidates.push(ts_path);
-                    }
-                }
-            }
-        }
-    }
-
-    candidates
-        .into_iter()
-        .max_by(|a, b| {
-            a.to_string_lossy()
-                .as_ref()
-                .cmp(b.to_string_lossy().as_ref())
-        })
-        .ok_or_else(|| anyhow::anyhow!("No scan results found in {}", reports.display()))
-}
+use crate::reports::latest_report;
 
 /// Load scanner descriptors for the given project path.
 fn load_scanner_descriptors(
@@ -201,10 +158,8 @@ pub async fn scan_handler(
 
 /// GET /api/v1/issues — return all issues from the latest scan.
 pub async fn issues_handler(State(state): State<AppState>) -> Result<Json<Vec<Issue>>, ApiError> {
-    let reports_dir = find_latest_reports_dir(&state.working_dir)
+    let issues_path = latest_report(&state.working_dir, "issues.json")
         .map_err(|_| ApiError::not_found("No scan results found"))?;
-
-    let issues_path = reports_dir.join("issues.json");
     let contents = tokio::fs::read_to_string(&issues_path)
         .await
         .map_err(|_| ApiError::not_found("No scan results found"))?;
@@ -230,10 +185,8 @@ pub async fn issue_by_id_handler(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<Issue>, ApiError> {
-    let reports_dir = find_latest_reports_dir(&state.working_dir)
+    let issues_path = latest_report(&state.working_dir, "issues.json")
         .map_err(|_| ApiError::not_found("No scan results found"))?;
-
-    let issues_path = reports_dir.join("issues.json");
     let contents = tokio::fs::read_to_string(&issues_path)
         .await
         .map_err(|_| ApiError::not_found("No scan results found"))?;
@@ -328,10 +281,8 @@ pub async fn fix_handler(
 
 /// GET /api/v1/status — return the ScanSummary from the latest scan.
 pub async fn status_handler(State(state): State<AppState>) -> Result<Json<ScanSummary>, ApiError> {
-    let reports_dir = find_latest_reports_dir(&state.working_dir)
+    let summary_path = latest_report(&state.working_dir, "summary.json")
         .map_err(|_| ApiError::not_found("No scan results found"))?;
-
-    let summary_path = reports_dir.join("summary.json");
     let contents = tokio::fs::read_to_string(&summary_path)
         .await
         .map_err(|_| ApiError::not_found("No scan results found"))?;

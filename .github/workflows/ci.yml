@@ -31,6 +31,19 @@ jobs:
         run: cargo clippy -- -D warnings
       - name: cargo test
         run: cargo test
+      # The ignored tests need scc. The count makes a run without any test red.
+      - name: cargo test, the ones that need scc
+        env:
+          SCC_VERSION: v4.1.0
+          SCC_SHA256: c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/scc.tar.gz" \
+            "https://github.com/boyter/scc/releases/download/$SCC_VERSION/scc_Linux_x86_64.tar.gz"
+          echo "$SCC_SHA256  $RUNNER_TEMP/scc.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/scc" && tar -xzf "$RUNNER_TEMP/scc.tar.gz" -C "$RUNNER_TEMP/scc" scc
+          PATH="$RUNNER_TEMP/scc:$PATH" cargo test --workspace -- --ignored | tee "$RUNNER_TEMP/ignored.log"
+          grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/ignored.log"
 
   cross-compile:
     name: Cross-compile (${{ matrix.target }})
@@ -66,7 +79,7 @@ jobs:
           key: ${{ matrix.target }}
       - name: Install cross-compile deps (Linux)
         if: matrix.install != ''
-        run: command -v apt-get >/dev/null || exit 0; sudo apt-get update && sudo apt-get install -y ${{ matrix.install }}
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.install }}
       # Pull requests check every target (same code, same cfg, no codegen or linking); main, nightly and manual runs
       # build the release binaries. The job names stay, since branch protection requires them.
       - name: cargo check

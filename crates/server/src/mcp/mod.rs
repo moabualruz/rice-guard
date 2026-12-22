@@ -35,15 +35,15 @@ pub async fn run_mcp_server(working_dir: PathBuf) -> anyhow::Result<()> {
     use rmcp::ServiceExt;
     use tracing_subscriber::EnvFilter;
 
-    // MUST be first — redirect all tracing output to stderr before anything else.
-    // This prevents any log output from contaminating the MCP JSON-RPC stdout stream.
-    tracing_subscriber::fmt()
+    // MUST be first: log output goes to stderr, since stdout carries the JSON-RPC messages. The `rguard` binary has
+    // installed a stderr subscriber of its own before it gets here, and a second one is refused.
+    let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
         )
-        .init();
+        .try_init();
 
     let server = RGuardMcpServer::new(working_dir);
     let service = server
@@ -104,38 +104,5 @@ mod tests {
         // No I/O operations occur during struct construction.
         let server = RGuardMcpServer::new(PathBuf::from("/tmp"));
         assert_eq!(server.working_dir, PathBuf::from("/tmp"));
-    }
-
-    #[test]
-    fn mcp_stderr_only_for_tracing() {
-        // run_mcp_server() uses with_writer(stderr).
-        // This test documents the invariant and passes by construction:
-        // the tracing subscriber in run_mcp_server() is initialized with
-        // std::io::stderr before any other output.
-        //
-        // Manual verification: `rguard mcp 2>/dev/null | head -1`
-        // must produce {"jsonrpc":"2.0",...} on stdout (valid JSON-RPC).
-        assert!(
-            true,
-            "run_mcp_server uses with_writer(stderr) — see mcp/mod.rs"
-        );
-    }
-
-    #[tokio::test]
-    #[ignore = "integration: requires real scanner tools installed (semgrep, trivy, etc.)"]
-    async fn mcp_scan_tool_returns_json() {
-        // This test requires real scanner binaries to be present in PATH.
-        // It exercises the full scan tool call through the MCP protocol layer.
-        // Run manually: cargo test -p rguard-server mcp_scan_tool -- --ignored
-        todo!()
-    }
-
-    #[tokio::test]
-    #[ignore = "integration: requires MCP client (Claude Code or Cursor) — test manually via `rguard mcp`"]
-    async fn mcp_get_issues_returns_array() {
-        // This test requires a live MCP client connecting over stdin/stdout.
-        // It exercises the get_issues tool through the full JSON-RPC transport.
-        // Run manually: configure rguard as an MCP server in Claude Code or Cursor.
-        todo!()
     }
 }
