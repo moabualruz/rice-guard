@@ -338,6 +338,7 @@ async fn run_fixer(
         config,
         fixer::{engine::FixerEngineConfig, FixerEngine, StageFilter},
         registry::{loader::load_fixer_descriptors, DescriptorRegistry},
+        scanner::OutputDir,
     };
 
     let project_root = PathBuf::from(project_path);
@@ -346,6 +347,7 @@ async fn run_fixer(
 
     let fixer_descriptors = load_fixer_descriptors(&project_root)?;
     let reg = DescriptorRegistry::new(fixer_descriptors);
+    let output_name = format!("fix-{}", cfg.project.name);
     let engine = FixerEngine::new(cfg, reg);
 
     let stage_filter = if let Some(cat) = category {
@@ -365,10 +367,10 @@ async fn run_fixer(
     };
 
     let reports_root = project_root.join("reports");
-    let timestamp = epoch_timestamp();
-    let output_dir = reports_root.join(&timestamp);
+    let output_dir = OutputDir::new(&output_name, &reports_root.to_string_lossy())?
+        .path()
+        .to_path_buf();
     let latest_dir = reports_root.join("latest");
-    std::fs::create_dir_all(&output_dir)?;
 
     let engine_cfg = FixerEngineConfig {
         project_root,
@@ -408,7 +410,7 @@ async fn run_verification_command(
     Ok(output)
 }
 
-/// Return seconds since UNIX epoch as a string, for use in directory names.
+/// Return seconds since UNIX epoch as a string, for the scan summary.
 fn epoch_timestamp() -> String {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
