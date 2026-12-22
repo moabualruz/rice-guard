@@ -84,6 +84,7 @@ pub async fn detect(project_path: &Path) -> Result<DetectionResult, InitError> {
 
     // ── 3. Run scc ───────────────────────────────────────────────────────────
     let output = tokio::process::Command::new("scc")
+        .stdin(std::process::Stdio::null())
         .arg("--format")
         .arg("json")
         .arg(project_path)

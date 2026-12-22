@@ -23,7 +23,16 @@ pub enum ProbeResult {
 /// `"jscpd"` fail to resolve to `jscpd.cmd`. We use `which::which` (which does
 /// respect `PATHEXT`) to find the real path, then route `.cmd`/`.bat` through
 /// `cmd /c` so Windows can execute them.
+///
+/// The tool gets an empty stdin. A tool that asks a question would otherwise wait for its timeout, and under
+/// `rguard mcp` it would read the messages of the MCP client.
 pub fn resolve_command(exe: &str) -> tokio::process::Command {
+    let mut command = resolve(exe);
+    command.stdin(std::process::Stdio::null());
+    command
+}
+
+fn resolve(exe: &str) -> tokio::process::Command {
     #[cfg(windows)]
     {
         if let Ok(resolved) = which::which(exe) {

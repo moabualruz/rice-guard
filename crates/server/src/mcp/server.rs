@@ -12,6 +12,7 @@ use rmcp::{
 use serde::Serialize;
 
 use crate::mcp::tools::*;
+use crate::reports::latest_report;
 
 // ─── Helper ──────────────────────────────────────────────────────────────────
 
@@ -22,40 +23,14 @@ fn ok<T: Serialize>(value: &T) -> Result<CallToolResult, rmcp::ErrorData> {
     Ok(CallToolResult::success(vec![Content::text(json)]))
 }
 
-/// Find the latest timestamped reports directory for `project_path`.
-///
-/// Reports are written to `<project_path>/reports/<timestamp>/`. Returns the
-/// most recently modified sub-directory, or an error if none exists.
-fn latest_report_dir(project_path: &str) -> anyhow::Result<PathBuf> {
-    let reports_root = Path::new(project_path).join("reports");
-    if !reports_root.exists() {
-        anyhow::bail!(
-            "No reports directory found at '{}'. Run `rguard scan {}` first.",
-            reports_root.display(),
-            project_path
-        );
-    }
-
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&reports_root)?
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-        .filter(|e| e.file_name() != "latest")
-        .map(|e| e.path())
-        .collect();
-
-    entries.sort_by_key(|p| {
-        p.metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::SystemTime::UNIX_EPOCH)
-    });
-
-    entries.into_iter().last().ok_or_else(|| {
-        anyhow::anyhow!(
-            "No scan results found under '{}'. Run `rguard scan {}` first.",
-            reports_root.display(),
-            project_path
-        )
-    })
+/// Read and deserialize the newest `file` from the reports of `project_path`.
+fn read_report<T: serde::de::DeserializeOwned>(
+    project_path: &str,
+    file: &str,
+) -> Result<T, rmcp::ErrorData> {
+    latest_report(Path::new(project_path), file)
+        .and_then(|path| read_json(&path))
+        .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))
 }
 
 /// Read and deserialize a JSON file.
@@ -136,7 +111,8 @@ impl RGuardMcpServer {
         };
 
         let project_name = cfg.project.name.clone();
-        let output_dir = OutputDir::new(&project_name, "reports").map_err(|e| {
+        let reports_base = project_root.join("reports").to_string_lossy().to_string();
+        let output_dir = OutputDir::new(&project_name, &reports_base).map_err(|e| {
             rmcp::ErrorData::internal_error(format!("Output dir creation failed: {e}"), None)
         })?;
 
@@ -175,11 +151,7 @@ impl RGuardMcpServer {
         &self,
         Parameters(p): Parameters<GetIssuesParams>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let dir = latest_report_dir(&p.path)
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
-
-        let wrapper: serde_json::Value = read_json(&dir.join("issues.json"))
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
+        let wrapper: serde_json::Value = read_report(&p.path, "issues.json")?;
 
         let mut issues = issues_from_value(wrapper)?;
 
@@ -203,11 +175,7 @@ impl RGuardMcpServer {
         &self,
         Parameters(p): Parameters<GetIssueParams>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let dir = latest_report_dir(&p.path)
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
-
-        let wrapper: serde_json::Value = read_json(&dir.join("issues.json"))
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
+        let wrapper: serde_json::Value = read_report(&p.path, "issues.json")?;
 
         let issues = issues_from_value(wrapper)?;
 
@@ -282,26 +250,8 @@ impl RGuardMcpServer {
         &self,
         Parameters(p): Parameters<GetFixReportParams>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let dir = latest_report_dir(&p.path)
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
-
-        let fix_report_path = dir.join("fix-report.json");
-        if !fix_report_path.exists() {
-            return Err(rmcp::ErrorData::internal_error(
-                format!(
-                    "No fix report found at '{}'. Run `rguard fix {}` first.",
-                    fix_report_path.display(),
-                    p.path
-                ),
-                None,
-            ));
-        }
-
-        let raw = std::fs::read_to_string(&fix_report_path).map_err(|e| {
-            rmcp::ErrorData::internal_error(format!("Read fix-report.json: {e}"), None)
-        })?;
-
-        Ok(CallToolResult::success(vec![Content::text(raw)]))
+        let report: serde_json::Value = read_report(&p.path, "fix-report.json")?;
+        ok(&report)
     }
 
     // ── verify_fix ────────────────────────────────────────────────────────────
@@ -313,11 +263,7 @@ impl RGuardMcpServer {
         &self,
         Parameters(p): Parameters<VerifyFixParams>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let dir = latest_report_dir(&p.path)
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
-
-        let wrapper: serde_json::Value = read_json(&dir.join("issues.json"))
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
+        let wrapper: serde_json::Value = read_report(&p.path, "issues.json")?;
 
         let issues = issues_from_value(wrapper)?;
 
@@ -355,11 +301,7 @@ impl RGuardMcpServer {
         &self,
         Parameters(p): Parameters<GetRemainingIssuesParams>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let dir = latest_report_dir(&p.path)
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
-
-        let wrapper: serde_json::Value = read_json(&dir.join("issues-remaining.json"))
-            .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
+        let wrapper: serde_json::Value = read_report(&p.path, "issues-remaining.json")?;
 
         let issues = issues_from_value(wrapper)?;
         ok(&issues)
@@ -459,6 +401,7 @@ async fn run_verification_command(
     let output = Command::new(program)
         .args(&args)
         .current_dir(project_path)
+        .stdin(std::process::Stdio::null())
         .output()
         .await?;
 

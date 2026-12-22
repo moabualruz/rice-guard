@@ -41,6 +41,7 @@ pub async fn diff_only_filter(target: &Path) -> Result<Vec<PathBuf>, DiffError> 
     // ── Step 1: find git binary ───────────────────────────────────────────────
     // Attempt to run `git merge-base HEAD origin/main`.
     let merge_base_output = tokio::process::Command::new("git")
+        .stdin(std::process::Stdio::null())
         .args(["merge-base", "HEAD", "origin/main"])
         .current_dir(target)
         .output()
@@ -88,6 +89,7 @@ pub async fn diff_only_filter(target: &Path) -> Result<Vec<PathBuf>, DiffError> 
 
     // ── Step 2: list changed files ────────────────────────────────────────────
     let diff_output = tokio::process::Command::new("git")
+        .stdin(std::process::Stdio::null())
         .args(["diff", "--name-only", &base_sha, "HEAD"])
         .current_dir(target)
         .output()
